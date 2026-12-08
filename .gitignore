@@ -85,3 +85,14 @@ __pycache__/
 perf-report/
 # The production example is a tracked template; `.env*` above would hide it.
 !apps/mobile/.env.production.example
+
+# Local agent/tooling state (not shared)
+.commandcode/
+
+# Local compose overrides and one-off stacks: they pin this machine's ports and
+# carry a dev JWT secret, so they stay out of the repo.
+docker-compose.be.yml
+docker-compose.override.yml
+
+# Local design/scratch notes kept outside the docs site
+docs/superpowers/
