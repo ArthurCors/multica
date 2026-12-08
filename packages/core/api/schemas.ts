@@ -127,6 +127,8 @@ import type {
   WorkspaceMcpServer,
   AccountDeletionBlocker,
   AccountDeletionPreflight,
+  GetJiraConnectionResponse,
+  ListJiraStatusesResponse,
 } from "../types";
 import type { CreateFeedbackResponse } from "../feedback/types";
 
@@ -5403,3 +5405,77 @@ export const WorkspaceListItemSchema = z.object({
 export const WorkspacePinnedSchema = z.object({
   pinned_at: z.iso.datetime({ offset: true }).nullable().catch(null),
 });
+
+// One-way Jira -> Multica integration. The token is never in a response, so
+// has_token is the only signal the form gets; status stays a plain string
+// because an unknown value must not break the settings page.
+export const JiraStatusMappingSchema = z.object({
+  jira_status_name: z.string().default(""),
+  multica_status_key: z.string().default(""),
+}).loose();
+export type JiraStatusMappingParsed = z.infer<typeof JiraStatusMappingSchema>;
+
+export const JiraConnectionSchema = z.object({
+  id: z.string().default(""),
+  base_url: z.string().default(""),
+  email: z.string().default(""),
+  has_token: z.boolean().default(false).catch(false),
+  jql: z.string().default(""),
+  project_id: z.string().optional(),
+  assignee_type: z.string().optional(),
+  assignee_id: z.string().optional(),
+  notify_webhook_url: z.string().optional(),
+  notify_agent_id: z.string().optional(),
+  initial_lookback_hours: z.number().default(24).catch(24),
+  poll_interval_minutes: z.number().default(3).catch(3),
+  status: z.string().default("paused").catch("paused"),
+  last_error: z.string().optional(),
+  last_polled_at: z.string().optional(),
+  status_map: z.array(JiraStatusMappingSchema).default([]).catch([]),
+}).loose();
+
+export const GetJiraConnectionResponseSchema = z.object({
+  available: z.boolean().default(false).catch(false),
+  configured: z.boolean().default(false).catch(false),
+  can_manage: z.boolean().default(false).catch(false),
+  connection: JiraConnectionSchema.nullable().default(null).catch(null),
+}).loose();
+
+export const EMPTY_GET_JIRA_CONNECTION_RESPONSE: GetJiraConnectionResponse = {
+  available: false,
+  configured: false,
+  can_manage: false,
+  connection: null,
+};
+
+export const SaveJiraConnectionResponseSchema = z.object({
+  connection: JiraConnectionSchema,
+}).loose();
+
+export const TestJiraConnectionResponseSchema = z.object({
+  matched: z.number().default(0).catch(0),
+  jql: z.string().default(""),
+  sample: z.array(z.string()).default([]).catch([]),
+}).loose();
+
+export const ListJiraStatusesResponseSchema = z.object({
+  statuses: z.array(z.object({
+    name: z.string().default(""),
+    category: z.string().default("").catch(""),
+  }).loose()).default([]).catch([]),
+  defaults: z.array(JiraStatusMappingSchema).default([]).catch([]),
+}).loose();
+
+export const EMPTY_LIST_JIRA_STATUSES_RESPONSE: ListJiraStatusesResponse = {
+  statuses: [],
+  defaults: [],
+};
+
+export const ValidateJiraWebhookResponseSchema = z.object({
+  autopilot_id: z.string().default(""),
+  autopilot_name: z.string().default(""),
+  execution_mode: z.string().default("").catch(""),
+  usable: z.boolean().default(false).catch(false),
+  assignee_type: z.string().optional(),
+  assignee_id: z.string().optional(),
+}).loose();

@@ -81,6 +81,8 @@ export function resolveSettingsLocation(
       return { tab: "code", section: section ?? "repositories", integration: null };
     case "channels":
       return { tab: "channels", section, integration: null };
+    case "jira":
+      return { tab: "jira", section, integration: null };
     case "accounts":
     case "connected-accounts":
       return { tab: "apps", section: "accounts", integration: null };

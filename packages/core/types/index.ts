@@ -295,6 +295,19 @@ export type {
   ConnectVCSResponse,
 } from "./vcs";
 export type {
+  JiraStatusMapping,
+  JiraConnection,
+  GetJiraConnectionResponse,
+  SaveJiraConnectionRequest,
+  SaveJiraConnectionResponse,
+  SetJiraConnectionStatusRequest,
+  TestJiraConnectionResponse,
+  JiraStatus,
+  ListJiraStatusesResponse,
+  ValidateJiraWebhookRequest,
+  ValidateJiraWebhookResponse,
+} from "./jira";
+export type {
   LarkInstallation,
   ListLarkInstallationsResponse,
   BeginLarkInstallResponse,

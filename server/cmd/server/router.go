@@ -1537,6 +1537,21 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		logSecretboxGateDisabled("vcs integration", "MULTICA_VCS_SECRET_KEY", err)
 	}
 
+	// Jira at-rest encryption: the box encrypts the per-workspace Jira API token.
+	// Without it, the Jira handlers report the feature unavailable and refuse to
+	// save, so a misconfigured self-host never stores a plaintext token.
+	if jiraKey, err := secretbox.LoadKey("MULTICA_JIRA_SECRET_KEY"); err == nil {
+		box, err := newSecretBox("MULTICA_JIRA_SECRET_KEY", jiraKey)
+		if err != nil {
+			slog.Error("jira: secretbox.New failed; jira integration disabled", "error", err)
+		} else {
+			h.JiraSecretBox = box
+			slog.Info("jira integration enabled")
+		}
+	} else {
+		logSecretboxGateDisabled("jira integration", "MULTICA_JIRA_SECRET_KEY", err)
+	}
+
 	// Plugin secrets use a dedicated deployment key. Keeping this separate from
 	// VCS and channel secrets gives operators an isolated rotation and blast
 	// radius; without it, saving a `secret` config field fails closed rather
@@ -2002,6 +2017,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// for the same reason as GitHub installations; connect /
 					// disconnect are admin-gated in the group below.
 					r.Get("/vcs/connections", h.ListVCSConnections)
+					// Jira connection state (no token) is member-visible so the
+					// settings page can show whether the workspace is connected.
+					r.Get("/jira/connection", h.GetJiraConnection)
 					r.Get("/qoder", h.GetQoderConnection)
 					r.Get("/qoder/agents", h.ListQoderAgents)
 					// Custom runtime profiles — listing/reading is member-visible
@@ -2111,6 +2129,15 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Delete("/qoder", h.DisconnectQoderConnection)
 					r.Post("/vcs/connections/{connectionId}/rotate-webhook", h.RotateVCSConnectionWebhook)
 					r.Delete("/vcs/connections/{connectionId}", h.DeleteVCSConnection)
+					// Jira integration: the connection holds an API token and
+					// decides which tickets become issues, so only a human admin
+					// configures it.
+					r.Put("/jira/connection", h.SaveJiraConnection)
+					r.Post("/jira/connection/status", h.SetJiraConnectionStatus)
+					r.Post("/jira/connection/test", h.TestJiraConnection)
+					r.Get("/jira/connection/statuses", h.ListJiraStatuses)
+					r.Post("/jira/connection/validate-webhook", h.ValidateJiraWebhook)
+					r.Delete("/jira/connection", h.DeleteJiraConnection)
 				})
 
 				// Chat-platform bots (Lark through Telegram) are installed, bound and

@@ -1,0 +1,95 @@
+---
+title: Jira
+description: Connectez un site Jira Cloud par espace de travail pour que les tickets correspondant à votre JQL deviennent des issues Multica, restent à jour, et se ferment quand le ticket est terminé.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Multica lit un site Jira Cloud et transforme les tickets correspondants en [issues](/issues). Le lien est à sens unique et durable : un ticket Jira crée **une** issue Multica, et chaque changement ultérieur met à jour cette même issue au lieu d'en créer une nouvelle.
+
+Rien n'est réécrit dans Jira.
+
+<Callout type="info">
+La connexion interroge l'API REST de Jira avec un jeton d'API personnel, car les fonctions webhook et Automation de Jira exigent Jira System Administrator. Le jeton ne porte que les permissions du compte qui le possède.
+</Callout>
+
+## Prérequis (serveur)
+
+Le serveur doit définir `MULTICA_JIRA_SECRET_KEY`, une clé de 32 octets encodée en base64 qui chiffre le jeton stocké. Sans elle, l'onglet n'apparaît pas.
+
+```sh
+openssl rand -base64 32
+```
+
+```sh
+MULTICA_JIRA_SECRET_KEY=<clé base64 de 32 octets>
+```
+
+## Connecter un espace de travail
+
+<Steps>
+<Step>
+Créez un jeton d'API sur [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens), dans **Sécurité → Jetons d'API**.
+</Step>
+<Step>
+Dans Multica, ouvrez **Paramètres → Jira**.
+</Step>
+<Step>
+Saisissez l'URL du site (par exemple `https://example.atlassian.net`), l'e-mail Atlassian auquel le jeton appartient, et le jeton. Jira associe l'e-mail et le jeton pour l'authentification.
+</Step>
+<Step>
+Ajustez le JQL. Par défaut : `assignee = currentUser() ORDER BY updated ASC`, qui suit les tickets assignés au propriétaire du jeton. L'interrogation ajoute toujours sa propre fenêtre de modifications récentes, donc aucun filtre de date n'est nécessaire.
+</Step>
+<Step>
+Cliquez sur **Tester**. Le JQL est exécuté une fois et le nombre de tickets correspondants est affiché, pour qu'un jeton erroné ou une requête invalide soit visible avant toute synchronisation.
+</Step>
+<Step>
+Cliquez sur **Enregistrer**, puis **Activer la synchronisation**. Une nouvelle connexion est enregistrée en pause, ainsi l'enregistrement ne peut pas déposer d'issues avant que vous ayez vu le JQL correspondre à quelque chose.
+</Step>
+</Steps>
+
+## Ce qui est synchronisé
+
+Pour chaque ticket Jira correspondant, Multica conserve une issue et applique :
+
+| Jira | Multica |
+| --- | --- |
+| Résumé | Titre de l'issue |
+| Description | Description de l'issue, avec la clé et le lien Jira |
+| Échéance | Échéance de l'issue |
+| Statut, via la correspondance des statuts | Statut de l'issue |
+
+**Le titre, la description et l'échéance suivent toujours Jira.** Les modifier dans Multica est écrasé au prochain changement dans Jira.
+
+**La priorité ne vient jamais de Jira.** Elle est laissée à l'agent configuré ci-dessous, ainsi la priorité d'un ticket Jira n'écrase pas une décision Multica.
+
+Les commentaires, pièces jointes, feuilles de temps et sous-tâches ne sont pas synchronisés.
+
+## Correspondance des statuts
+
+Les noms de statut Jira sont ceux du workflow de chaque site, donc Multica les associe par nom via une correspondance modifiable dans **Paramètres → Jira → Correspondance des statuts**.
+
+**Charger les valeurs par défaut** construit une correspondance à partir des statuts du site : chaque statut que Jira classe dans sa catégorie Terminé correspond à **Done**, et un statut nommé `Resolved` correspond à **In Review**. La règle Terminé utilise le `statusCategory` de Jira, ainsi renommer un workflow n'arrête pas silencieusement la fermeture des tickets.
+
+Un statut Jira sans ligne dans la correspondance laisse l'issue intacte. C'est ainsi que les étapes intermédiaires comme In Progress ne déplacent pas l'issue.
+
+Un statut mappé doit exister dans le workflow du projet cible. Si un statut quitte ensuite ce workflow, la synchronisation laisse l'issue où elle est et enregistre une erreur sur la connexion plutôt que de forcer un statut invalide.
+
+## Relancer un agent en cas de modification
+
+Pour qu'un agent relise un ticket quand son contenu change, collez l'URL d'un **webhook d'autopilot** dans la section de notification. Lorsque le résumé ou la description change réellement, Multica envoie l'id de l'issue et les détails Jira à ce webhook, et l'autopilot s'exécute sur l'issue existante.
+
+<Callout type="warn">
+Utilisez un autopilot **en exécution seule**. Un autopilot de création d'issue dépose une nouvelle issue à chaque livraison, exactement le comportement de doublon par changement que cette intégration évite. **Vérifier** dans la section de notification résout l'URL et indique le mode de l'autopilot, pour qu'un mauvais choix soit visible avant l'enregistrement.
+</Callout>
+
+Une modification de la seule échéance ou du seul statut ne déclenche pas le webhook : seul un changement de titre ou de description le fait, car c'est ce qu'un agent doit relire.
+
+## Supprimer une issue
+
+Supprimer une issue Multica issue de Jira ne la fait pas réapparaître. Le lien reste comme pierre tombale, ainsi le prochain poll ne dépose pas le ticket de nouveau. Déconnecter la connexion Jira supprime la pierre tombale avec la connexion.
+
+## Déconnexion
+
+**Déconnecter** supprime le jeton stocké et arrête la synchronisation. Les issues déjà déposées restent en place.

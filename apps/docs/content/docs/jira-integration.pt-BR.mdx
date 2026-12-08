@@ -1,0 +1,95 @@
+---
+title: Jira
+description: Conecte um site Jira Cloud por workspace para que tickets que correspondem ao seu JQL virem issues no Multica, permaneçam atualizados e sejam fechados quando o ticket terminar.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+O Multica lê um site Jira Cloud e transforma os tickets correspondentes em [issues](/issues). O vínculo é unidirecional e duradouro: um ticket do Jira cria **uma** issue no Multica, e cada mudança posterior atualiza essa mesma issue em vez de criar outra.
+
+Nada é escrito de volta no Jira.
+
+<Callout type="info">
+A conexão consulta a API REST do Jira com um token de API pessoal, porque o webhook e o Automation do próprio Jira exigem Jira System Administrator. O token carrega exatamente as permissões da conta que o possui.
+</Callout>
+
+## Pré-requisitos (servidor)
+
+O servidor precisa definir `MULTICA_JIRA_SECRET_KEY`, uma chave de 32 bytes codificada em base64 que criptografa o token armazenado. Sem ela, a aba não aparece.
+
+```sh
+openssl rand -base64 32
+```
+
+```sh
+MULTICA_JIRA_SECRET_KEY=<chave base64 de 32 bytes>
+```
+
+## Conectar um workspace
+
+<Steps>
+<Step>
+Crie um token de API em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens), em **Segurança → Tokens de API**.
+</Step>
+<Step>
+No Multica, abra **Configurações → Jira**.
+</Step>
+<Step>
+Informe a URL do site (por exemplo `https://example.atlassian.net`), o e-mail Atlassian ao qual o token pertence e o token. O Jira usa os dois para autenticar.
+</Step>
+<Step>
+Ajuste o JQL. O padrão é `assignee = currentUser() ORDER BY updated ASC`, que acompanha os tickets atribuídos ao proprietário do token. A consulta sempre adiciona sua própria janela de mudanças recentes, então não precisa de filtro de data.
+</Step>
+<Step>
+Clique em **Testar**. Ele executa o JQL uma vez e informa quantos tickets correspondem, para que um token errado ou uma consulta quebrada fique visível antes de qualquer sincronização.
+</Step>
+<Step>
+Clique em **Salvar** e depois em **Ativar sincronização**. Uma nova conexão é salva pausada, então salvá-la não pode criar issues antes de você ver o JQL corresponder a algo.
+</Step>
+</Steps>
+
+## O que é sincronizado
+
+Para cada ticket do Jira correspondente, o Multica mantém uma issue e aplica:
+
+| Jira | Multica |
+| --- | --- |
+| Resumo | Título da issue |
+| Descrição | Descrição da issue, com a chave e o link do Jira |
+| Prazo | Prazo da issue |
+| Status, pelo mapa de status | Status da issue |
+
+**Título, descrição e prazo sempre seguem o Jira.** Editá-los no Multica é sobrescrito na próxima mudança no Jira.
+
+**A prioridade nunca vem do Jira.** Ela fica a cargo do agente configurado abaixo, então a prioridade de um ticket do Jira não sobrescreve uma decisão do Multica.
+
+Comentários, anexos, apontamentos de horas e subtarefas não são sincronizados.
+
+## Mapa de status
+
+Os nomes de status do Jira são os que o workflow de cada site define, então o Multica os compara por nome contra um mapa editável em **Configurações → Jira → Mapa de status**.
+
+**Carregar padrões** monta um mapa inicial a partir dos status do site: todo status que o Jira coloca na categoria Concluído mapeia para **Done**, e um status chamado `Resolved` mapeia para **In Review**. A regra de Concluído usa o `statusCategory` do Jira, então renomear um workflow não para silenciosamente o fechamento dos tickets.
+
+Um status do Jira sem linha no mapa deixa a issue intacta. É assim que etapas intermediárias como In Progress não movem a issue.
+
+Um status mapeado precisa existir no workflow do projeto de destino. Se um status depois sair desse workflow, a sincronização mantém a issue onde está e registra um erro na conexão em vez de forçar um status inválido.
+
+## Reexecutar um agente ao mudar
+
+Para um agente reler um ticket quando seu conteúdo muda, cole a URL de um **webhook de autopilot** na seção de notificação. Quando o resumo ou a descrição realmente muda, o Multica envia o id da issue e os detalhes do Jira para esse webhook, e o autopilot roda na issue existente.
+
+<Callout type="warn">
+Use um autopilot de **execução apenas**. Um autopilot de criação de issue cria uma nova issue a cada entrega, exatamente o comportamento de duplicar a cada mudança que esta integração evita. **Verificar** na seção de notificação resolve a URL e informa o modo do autopilot, para que uma escolha errada fique visível antes de salvar.
+</Callout>
+
+Mudanças apenas de prazo ou apenas de status não disparam o webhook: só uma mudança de título ou descrição dispara, porque é o que um agente precisa reler.
+
+## Excluir uma issue
+
+Excluir uma issue do Multica vinda do Jira não a ressuscita. O vínculo permanece como lápide, então a próxima consulta não cria o ticket de novo. Desconectar a conexão com o Jira remove a lápide junto com a conexão.
+
+## Desconectar
+
+**Desconectar** exclui o token armazenado e para a sincronização. As issues já criadas permanecem onde estão.

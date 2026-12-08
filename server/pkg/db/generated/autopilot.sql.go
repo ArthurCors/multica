@@ -305,10 +305,10 @@ func (q *Queries) CreateAutopilotRun(ctx context.Context, arg CreateAutopilotRun
 const createAutopilotTask = `-- name: CreateAutopilotTask :one
 
 WITH enqueue_agent AS MATERIALIZED (
-    SELECT a.id, COALESCE(a.runtime_id, $12::uuid) AS runtime_id
+    SELECT a.id, COALESCE(a.runtime_id, $13::uuid) AS runtime_id
     FROM agent a
     WHERE a.id = $1
-      AND lock_task_owner_rows(a.id, NULL, COALESCE(a.runtime_id, $12::uuid))
+      AND lock_task_owner_rows(a.id, $2::uuid, COALESCE(a.runtime_id, $13::uuid))
     FOR KEY SHARE OF a
 )
 INSERT INTO agent_task_queue (
@@ -318,20 +318,21 @@ INSERT INTO agent_task_queue (
     id
 )
 SELECT
-    $1, enqueue_agent.runtime_id, NULL, 'queued', $2, $3, $4,
-    $5,
+    $1, enqueue_agent.runtime_id, $2::uuid, 'queued', $3, $4, $5,
     $6,
     $7,
     $8,
     $9,
     $10,
-    COALESCE($11::uuid, gen_random_uuid())
+    $11,
+    COALESCE($12::uuid, gen_random_uuid())
 FROM enqueue_agent
 RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at
 `
 
 type CreateAutopilotTaskParams struct {
 	AgentID              pgtype.UUID `json:"agent_id"`
+	IssueID              pgtype.UUID `json:"issue_id"`
 	Priority             int32       `json:"priority"`
 	AutopilotRunID       pgtype.UUID `json:"autopilot_run_id"`
 	TriggerSummary       pgtype.Text `json:"trigger_summary"`
@@ -364,9 +365,17 @@ type CreateAutopilotTaskParams struct {
 // When no version/publisher resolves on the non-manual path, the caller passes NULL
 // accountable + originator_source='unattributed' so the row is still not a
 // NULL-source bypass (MUL-4302 §2).
+// When the caller passes an issue_id (a webhook that names the issue it is
+// about), the task is attached to that existing issue instead of a fresh one.
+// The owner fence then also takes the issue row in its documented order
+// (workspace, agent, issue, runtime), and a deleted issue makes the fence
+// refuse, so the task is not enqueued against a gone issue.
+//
+// A NULL issue_id keeps the original behaviour: a task with no issue.
 func (q *Queries) CreateAutopilotTask(ctx context.Context, arg CreateAutopilotTaskParams) (AgentTaskQueue, error) {
 	row := q.db.QueryRow(ctx, createAutopilotTask,
 		arg.AgentID,
+		arg.IssueID,
 		arg.Priority,
 		arg.AutopilotRunID,
 		arg.TriggerSummary,

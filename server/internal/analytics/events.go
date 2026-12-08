@@ -96,6 +96,9 @@ const (
 	SourceChat       = "chat"
 	SourceAutopilot  = "autopilot"
 	SourceAPI        = "api"
+	// SourceJira marks an issue filed by the Jira sync, so integration-created
+	// volume is distinguishable from human and autopilot creates.
+	SourceJira = "jira"
 )
 
 // CoreProperties are the shared join and segmentation fields used by the

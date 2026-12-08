@@ -241,6 +241,13 @@ import type {
   ListVCSConnectionsResponse,
   ConnectVCSRequest,
   ConnectVCSResponse,
+  GetJiraConnectionResponse,
+  SaveJiraConnectionRequest,
+  SaveJiraConnectionResponse,
+  SetJiraConnectionStatusRequest,
+  TestJiraConnectionResponse,
+  ListJiraStatusesResponse,
+  ValidateJiraWebhookResponse,
   ListLarkInstallationsResponse,
   BeginLarkInstallResponse,
   LarkInstallStatusResponse,
@@ -644,6 +651,11 @@ import {
   EMPTY_JOIN_SHARE_LINK_RESPONSE,
   WorkspaceListItemSchema,
   WorkspacePinnedSchema,
+  GetJiraConnectionResponseSchema,
+  EMPTY_GET_JIRA_CONNECTION_RESPONSE,
+  TestJiraConnectionResponseSchema,
+  ListJiraStatusesResponseSchema,
+  EMPTY_LIST_JIRA_STATUSES_RESPONSE,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -6235,6 +6247,73 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
       { method: "POST" },
     );
+  }
+
+  // Jira integration (one-way Jira -> Multica)
+  async getJiraConnection(workspaceId: string): Promise<GetJiraConnectionResponse> {
+    const endpoint = `/api/workspaces/${workspaceId}/jira/connection`;
+    return parseWithFallback(
+      await this.fetch(endpoint),
+      GetJiraConnectionResponseSchema,
+      EMPTY_GET_JIRA_CONNECTION_RESPONSE,
+      { endpoint },
+    );
+  }
+
+  async saveJiraConnection(
+    workspaceId: string,
+    body: SaveJiraConnectionRequest,
+  ): Promise<SaveJiraConnectionResponse> {
+    return this.fetch(`/api/workspaces/${workspaceId}/jira/connection`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteJiraConnection(workspaceId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${workspaceId}/jira/connection`, {
+      method: "DELETE",
+    });
+  }
+
+  async setJiraConnectionStatus(
+    workspaceId: string,
+    body: SetJiraConnectionStatusRequest,
+  ): Promise<SaveJiraConnectionResponse> {
+    return this.fetch(`/api/workspaces/${workspaceId}/jira/connection/status`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async testJiraConnection(workspaceId: string): Promise<TestJiraConnectionResponse> {
+    const endpoint = `/api/workspaces/${workspaceId}/jira/connection/test`;
+    return parseWithFallback(
+      await this.fetch(endpoint, { method: "POST" }),
+      TestJiraConnectionResponseSchema,
+      { matched: 0, jql: "", sample: [] },
+      { endpoint },
+    );
+  }
+
+  async listJiraStatuses(workspaceId: string): Promise<ListJiraStatusesResponse> {
+    const endpoint = `/api/workspaces/${workspaceId}/jira/connection/statuses`;
+    return parseWithFallback(
+      await this.fetch(endpoint),
+      ListJiraStatusesResponseSchema,
+      EMPTY_LIST_JIRA_STATUSES_RESPONSE,
+      { endpoint },
+    );
+  }
+
+  async validateJiraWebhook(
+    workspaceId: string,
+    url: string,
+  ): Promise<ValidateJiraWebhookResponse> {
+    return this.fetch(`/api/workspaces/${workspaceId}/jira/connection/validate-webhook`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
   }
 
   // Lark integration

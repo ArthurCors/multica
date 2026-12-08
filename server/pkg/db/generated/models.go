@@ -1549,6 +1549,52 @@ type IssueWorkflow struct {
 	OwnerID          pgtype.UUID        `json:"owner_id"`
 }
 
+type JiraConnection struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	BaseUrl              string             `json:"base_url"`
+	Email                string             `json:"email"`
+	ApiTokenEncrypted    string             `json:"api_token_encrypted"`
+	Jql                  string             `json:"jql"`
+	ProjectID            pgtype.UUID        `json:"project_id"`
+	AssigneeType         pgtype.Text        `json:"assignee_type"`
+	AssigneeID           pgtype.UUID        `json:"assignee_id"`
+	NotifyWebhookUrl     pgtype.Text        `json:"notify_webhook_url"`
+	NotifyAgentID        pgtype.UUID        `json:"notify_agent_id"`
+	InitialLookbackHours int32              `json:"initial_lookback_hours"`
+	PollIntervalMinutes  int32              `json:"poll_interval_minutes"`
+	Status               string             `json:"status"`
+	LastError            pgtype.Text        `json:"last_error"`
+	LastPolledAt         pgtype.Timestamptz `json:"last_polled_at"`
+	CreatedByID          pgtype.UUID        `json:"created_by_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type JiraIssueLink struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ConnectionID       pgtype.UUID        `json:"connection_id"`
+	IssueID            pgtype.UUID        `json:"issue_id"`
+	JiraKey            string             `json:"jira_key"`
+	JiraUpdated        string             `json:"jira_updated"`
+	JiraStatusName     pgtype.Text        `json:"jira_status_name"`
+	JiraStatusCategory pgtype.Text        `json:"jira_status_category"`
+	IgnoredAt          pgtype.Timestamptz `json:"ignored_at"`
+	LastSyncedAt       pgtype.Timestamptz `json:"last_synced_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type JiraStatusMapping struct {
+	ID               pgtype.UUID        `json:"id"`
+	ConnectionID     pgtype.UUID        `json:"connection_id"`
+	JiraStatusName   string             `json:"jira_status_name"`
+	MulticaStatusKey string             `json:"multica_status_key"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type LarkBindingToken struct {
 	TokenHash      string             `json:"token_hash"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`

@@ -53,6 +53,7 @@
     "telegram-bot-integration",
     "github-integration",
     "vcs-integration",
+    "jira-integration",
     "---客戶端---",
     "desktop-app",
     "mobile-app",

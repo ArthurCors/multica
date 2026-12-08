@@ -53,6 +53,7 @@
     "weixin-bot-integration",
     "github-integration",
     "vcs-integration",
+    "jira-integration",
     "---Apps---",
     "desktop-app",
     "mobile-app",

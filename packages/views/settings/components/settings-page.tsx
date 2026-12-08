@@ -18,6 +18,7 @@ import {
   Settings,
   SlidersHorizontal,
   Tags,
+  Ticket,
   User,
   Users,
   X,
@@ -45,6 +46,7 @@ import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
+import { JiraTab } from "./jira-tab";
 import { NotificationsTab } from "./notifications-tab";
 import { LabelsTab } from "./labels-tab";
 import { WorkflowsTab } from "../../workflows/workflows-tab";
@@ -255,6 +257,9 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               MessagesSquare,
               <ChannelsTab />,
             ),
+            entry("jira", t(($) => $.page.tabs.jira), Ticket, <JiraTab />, {
+              adminOnly: true,
+            }),
             entry("mcp", t(($) => $.page.tabs.mcp), Server, <McpTab />, {
               adminOnly: true,
             }),

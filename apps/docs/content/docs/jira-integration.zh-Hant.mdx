@@ -1,0 +1,95 @@
+---
+title: Jira
+description: 為每個工作區連接一個 Jira Cloud 站點，讓符合 JQL 的工單成為 Multica 議題，持續更新這些議題，並在工單完成時關閉它們。
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Multica 讀取 Jira Cloud 站點，把符合的工單變成[議題](/issues)。這是單向且長期的關聯：一張 Jira 工單會建立**一個** Multica 議題，之後每次變更都更新這同一個議題，而不是新建一個。
+
+不會向 Jira 寫回任何內容。
+
+<Callout type="info">
+此連線使用個人 API 權杖輪詢 Jira REST API，因為 Jira 自帶的 webhook 和 Automation 需要 Jira 系統管理員權限。權杖只擁有其所屬帳號的權限。
+</Callout>
+
+## 前提條件（伺服器）
+
+伺服器必須設定 `MULTICA_JIRA_SECRET_KEY`，一個 base64 編碼的 32 位元組金鑰，用於加密儲存的權杖。沒有它，該分頁不會出現。
+
+```sh
+openssl rand -base64 32
+```
+
+```sh
+MULTICA_JIRA_SECRET_KEY=<base64 32 位元組金鑰>
+```
+
+## 連接工作區
+
+<Steps>
+<Step>
+在 [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens) 的**安全性 → API 權杖**中建立 API 權杖。
+</Step>
+<Step>
+在 Multica 中開啟**設定 → Jira**。
+</Step>
+<Step>
+輸入站點網址（例如 `https://example.atlassian.net`）、權杖所屬的 Atlassian 電子郵件以及權杖。Jira 會用兩者一起驗證。
+</Step>
+<Step>
+調整 JQL。預設是 `assignee = currentUser() ORDER BY updated ASC`，追蹤指派給權杖擁有者的工單。輪詢總是會自動加上最近變更的時間視窗，所以無需日期篩選。
+</Step>
+<Step>
+點擊**測試**。它會執行一次 JQL 並回報符合多少工單，讓錯誤的權杖或損壞的查詢在任何同步之前就暴露出來。
+</Step>
+<Step>
+點擊**儲存**，然後點擊**啟用同步**。新連線以暫停狀態儲存，因此在看到 JQL 確實符合到內容之前，儲存不會建立議題。
+</Step>
+</Steps>
+
+## 同步的內容
+
+對每張符合的 Jira 工單，Multica 保留一個議題並套用：
+
+| Jira | Multica |
+| --- | --- |
+| 摘要 | 議題標題 |
+| 描述 | 議題描述，包含 Jira 鍵和連結 |
+| 截止日期 | 議題截止日期 |
+| 狀態，透過狀態對應 | 議題狀態 |
+
+**標題、描述和截止日期始終跟隨 Jira。** 在 Multica 中修改它們會在 Jira 下次變更時被覆寫。
+
+**優先順序從不來自 Jira。** 它交由下方設定的代理決定，因此 Jira 工單的優先順序不會覆寫 Multica 的判斷。
+
+留言、附件、工時記錄和子任務不會同步。
+
+## 狀態對應
+
+Jira 的狀態名稱由各站點的 workflow 決定，因此 Multica 透過**設定 → Jira → 狀態對應**中可編輯的表格依名稱比對。
+
+**載入預設值**會依站點自身的狀態建立初始對應：Jira 歸入完成類別的每個狀態對應到 **Done**，名為 `Resolved` 的狀態對應到 **In Review**。完成規則使用 Jira 的 `statusCategory`，所以重新命名 workflow 不會悄悄導致工單不再關閉。
+
+沒有對應列的 Jira 狀態不會影響議題。這樣 In Progress 之類的中間步驟就不會移動議題。
+
+對應的狀態必須存在於目標專案的 workflow 中。如果某個狀態之後脫離該 workflow，同步會讓議題保持原位並在連線上記錄錯誤，而不是強行寫入無效狀態。
+
+## 變更時重新執行代理
+
+要讓代理在工單內容變化時重新閱讀，請把**自動巡航 webhook** 網址貼到通知區段。當摘要或描述確實改變時，Multica 會把議題 id 和 Jira 詳情送到該 webhook，自動巡航在已存在的議題上執行。
+
+<Callout type="warn">
+請使用**僅執行**的自動巡航。建立議題型的自動巡航會在每次投遞時新建議題，正是本整合要避免的「每次變更都重複」。通知區段的**檢查**會解析網址並說明自動巡航的模式，因此錯誤的選擇在儲存前就能看到。
+</Callout>
+
+僅截止日期變化或僅狀態變化不會觸發 webhook：只有標題或描述變化才會，因為那才是代理需要重讀的內容。
+
+## 刪除議題
+
+刪除來自 Jira 的 Multica 議題不會讓它復活。關聯會作為墓碑保留，因此下次輪詢不會再次建立該工單。中斷 Jira 連線會連同連線一起移除墓碑。
+
+## 中斷連線
+
+**中斷連線**會刪除儲存的權杖並停止同步。已建立的議題會保留在原處。

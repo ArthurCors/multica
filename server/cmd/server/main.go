@@ -914,6 +914,15 @@ func main() {
 	if err := schedulerMgr.Register(scheduler.PluginHookScheduleDispatchJob(queries, h.PluginService)); err != nil {
 		slog.Warn("scheduler: failed to register plugin_hook_schedule_dispatch job", "error", err)
 	}
+	// Jira -> Multica sync. Inert while no connection is active, and while
+	// MULTICA_JIRA_SECRET_KEY is unset (there is nothing to decrypt).
+	if err := schedulerMgr.Register(scheduler.JiraSyncJob(queries, &service.JiraSyncService{
+		Queries:   queries,
+		Issues:    h.IssueService,
+		OpenToken: h.OpenJiraSecret,
+	})); err != nil {
+		slog.Warn("scheduler: failed to register jira_sync job", "error", err)
+	}
 	// MUL-10578: finishes account deletions — leaving or deleting the
 	// account's workspaces and removing its personal data — and retries any
 	// the deletion request's own pass did not finish.

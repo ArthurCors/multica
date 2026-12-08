@@ -1131,10 +1131,20 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 		return &errDispatchSkipped{reason: formatAdmissionReason(ap, "workspace fail-closed: no accountable human for autopilot run"), code: dispatch.ReasonAttributionBlocked}
 	}
 	apSource, _, apEvidenceKind, apEvidenceRef := attributionCreateParams(autopilotAttr)
+
+	// A webhook may name the issue it is about (Jira's content-change notify,
+	// for example). When it does, the task runs on that existing issue instead
+	// of on nothing. Anything else keeps the original shape: task, no issue.
+	targetIssueID, err := s.runOnlyTargetIssue(ctx, ap, *run)
+	if err != nil {
+		return err
+	}
+
 	task, err := s.Queries.CreateAutopilotTask(ctx, db.CreateAutopilotTaskParams{
 		ID:             dbid.NewV7(),
 		AgentID:        agent.ID,
 		RuntimeID:      agent.RuntimeID,
+		IssueID:        targetIssueID,
 		Priority:       0,
 		AutopilotRunID: run.ID,
 		// Snapshot the autopilot title so task rows self-describe later
@@ -1152,6 +1162,13 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 		TriggerEvidenceRefID: apEvidenceRef,
 	})
 	if err != nil {
+		// Two changes to the same Jira ticket while the agent still works the
+		// first: the pending-task unique index rejects the second insert. That is
+		// a coalesced no-op, not a failure — failing the run here would repeat on
+		// every edit and let the failure monitor auto-pause the autopilot.
+		if isDuplicatePendingTaskErr(err) || errors.Is(err, ErrDuplicatePendingTask) {
+			return &errDispatchSkipped{reason: formatAdmissionReason(ap, "agent already has a pending task on this issue"), code: dispatch.ReasonAlreadyActive}
+		}
 		return fmt.Errorf("create autopilot task: %w", err)
 	}
 	// Only a manual "run now" carries HumanAction; schedule/webhook fires do not.
@@ -1181,6 +1198,55 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 		"run_id", util.UUIDToString(run.ID),
 	)
 	return nil
+}
+
+// runOnlyTargetIssue resolves the issue a run_only webhook run should work on.
+//
+// A webhook may carry `issue_id` inside eventPayload, naming an issue that
+// already exists (Jira re-notifying on a content change is the motivating
+// case). The value is honoured only when it resolves to an issue in this
+// autopilot's own workspace; anything else is a skip, not an error, so a stale
+// or foreign id cannot start work against the wrong tenant.
+//
+// No issue_id is the ordinary case and returns an invalid UUID, which the task
+// insert stores as NULL and keeps the previous behaviour.
+func (s *AutopilotService) runOnlyTargetIssue(ctx context.Context, ap db.Autopilot, run db.AutopilotRun) (pgtype.UUID, error) {
+	if run.Source != "webhook" || len(run.TriggerPayload) == 0 {
+		return pgtype.UUID{}, nil
+	}
+	var env struct {
+		EventPayload struct {
+			IssueID string `json:"issue_id"`
+		} `json:"eventPayload"`
+	}
+	if err := json.Unmarshal(run.TriggerPayload, &env); err != nil {
+		return pgtype.UUID{}, nil
+	}
+	raw := strings.TrimSpace(strings.ToLower(env.EventPayload.IssueID))
+	if raw == "" {
+		return pgtype.UUID{}, nil
+	}
+	issueID, err := util.ParseUUID(raw)
+	if err != nil {
+		return pgtype.UUID{}, &errDispatchSkipped{
+			reason: formatAdmissionReason(ap, "webhook issue_id is not a valid id"),
+			code:   dispatch.ReasonTargetUnavailable,
+		}
+	}
+	issue, err := s.Queries.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{
+		ID:          issueID,
+		WorkspaceID: ap.WorkspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgtype.UUID{}, &errDispatchSkipped{
+				reason: formatAdmissionReason(ap, "webhook names an issue this autopilot cannot see"),
+				code:   dispatch.ReasonTargetUnavailable,
+			}
+		}
+		return pgtype.UUID{}, fmt.Errorf("load webhook issue: %w", err)
+	}
+	return issue.ID, nil
 }
 
 // SyncRunFromIssue updates the autopilot run when its linked issue reaches a

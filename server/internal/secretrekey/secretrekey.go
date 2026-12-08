@@ -113,6 +113,9 @@ var Targets = []Target{
 	{KeyEnv: "MULTICA_VCS_SECRET_KEY", Table: "vcs_connection", KeyColumns: []string{"id"}, Column: "webhook_secret_encrypted", Encoding: Base64},
 	{KeyEnv: "MULTICA_VCS_SECRET_KEY", Table: "cloud_agent_connection", KeyColumns: []string{"workspace_id", "provider"}, Column: "config_encrypted", Encoding: Base64},
 	{KeyEnv: "MULTICA_VCS_SECRET_KEY", Table: "cloud_agent_connection", KeyColumns: []string{"workspace_id", "provider"}, Column: "journal_encrypted", Encoding: Base64},
+
+	// Jira: one encrypted API token per workspace connection.
+	{KeyEnv: "MULTICA_JIRA_SECRET_KEY", Table: "jira_connection", KeyColumns: []string{"id"}, Column: "api_token_encrypted", Encoding: Base64},
 }
 
 // Integrations maps the --integrations names to their key env.
@@ -125,6 +128,7 @@ var Integrations = map[string]string{
 	"telegram": "MULTICA_TELEGRAM_SECRET_KEY",
 	"apps":     "MULTICA_APPS_SECRET_KEY",
 	"vcs":      "MULTICA_VCS_SECRET_KEY",
+	"jira":     "MULTICA_JIRA_SECRET_KEY",
 }
 
 // Select returns the targets of the named integrations ("all" selects every

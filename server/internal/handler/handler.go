@@ -465,6 +465,12 @@ type Handler struct {
 	// error rather than silently storing plaintext. Wired in
 	// cmd/server/router.go after New.
 	VCSSecretBox *secretbox.Box
+	// JiraSecretBox encrypts/decrypts the per-workspace Jira API token at rest.
+	// Nil when MULTICA_JIRA_SECRET_KEY is unset; the Jira handlers then report
+	// available=false and refuse to save, so a misconfigured self-host surfaces
+	// a clear error rather than storing a plaintext token. Wired in
+	// cmd/server/router.go after New.
+	JiraSecretBox *secretbox.Box
 	// AgentSecrets seals agent custom_env / custom_args / mcp_config and
 	// workspace MCP server configs at rest. Nil when no key is configured,
 	// which keeps plaintext storage (see internal/agentsecret). Wired in

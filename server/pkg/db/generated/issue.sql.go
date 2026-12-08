@@ -11,6 +11,90 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const applyJiraIssueFields = `-- name: ApplyJiraIssueFields :one
+UPDATE issue AS i SET
+    title = $1::text,
+    description = $2::text,
+    due_date = $3::date,
+    description_revision = i.description_revision
+        + (i.description IS DISTINCT FROM $2::text)::integer,
+    revision = i.revision + CASE
+        WHEN i.title IS DISTINCT FROM $1::text
+          OR i.description IS DISTINCT FROM $2::text
+          OR i.due_date IS DISTINCT FROM $3::date
+        THEN 1 ELSE 0
+    END,
+    last_activity_at = GREATEST(COALESCE(i.last_activity_at, i.updated_at), now()),
+    updated_at = now()
+WHERE i.id = $4::uuid
+  AND i.workspace_id = $5::uuid
+RETURNING i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.stage, i.properties, i.revision, i.last_activity_at, i.triage_state, i.duplicate_of_issue_id, i.requester_user_id, i.description_revision
+`
+
+type ApplyJiraIssueFieldsParams struct {
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	DueDate     pgtype.Date `json:"due_date"`
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+// Background write from the Jira sync: overwrite the fields Jira owns (title,
+// description, due date) on an issue the sync already linked. Deliberately
+// narrow — priority, assignee, labels and comments stay whatever Multica has,
+// because priority is the agent's to re-evaluate and the rest is human work.
+//
+// description_revision is bumped when the description really changes so the
+// live-collab state for the old text is discarded instead of served stale to a
+// client that reconnects after the sync wrote.
+//
+// Workspace_id in the WHERE clause is a SQL-layer tenant guard; see DeleteIssue.
+func (q *Queries) ApplyJiraIssueFields(ctx context.Context, arg ApplyJiraIssueFieldsParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, applyJiraIssueFields,
+		arg.Title,
+		arg.Description,
+		arg.DueDate,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.AssigneeType,
+		&i.AssigneeID,
+		&i.CreatorType,
+		&i.CreatorID,
+		&i.ParentIssueID,
+		&i.AcceptanceCriteria,
+		&i.ContextRefs,
+		&i.Position,
+		&i.DueDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.ProjectID,
+		&i.OriginType,
+		&i.OriginID,
+		&i.FirstExecutedAt,
+		&i.StartDate,
+		&i.Metadata,
+		&i.Stage,
+		&i.Properties,
+		&i.Revision,
+		&i.LastActivityAt,
+		&i.TriageState,
+		&i.DuplicateOfIssueID,
+		&i.RequesterUserID,
+		&i.DescriptionRevision,
+	)
+	return i, err
+}
+
 const childIssueProgress = `-- name: ChildIssueProgress :many
 SELECT parent_issue_id,
        COUNT(*)::bigint AS total,
@@ -459,6 +543,11 @@ cleared_description_collab_state AS (
 ),
 cleared_description_revisions AS (
     DELETE FROM issue_description_revision WHERE issue_id IN (SELECT target.id FROM target)
+),
+cleared_jira_links AS (
+    UPDATE jira_issue_link
+    SET issue_id = NULL, ignored_at = now(), updated_at = now()
+    WHERE issue_id IN (SELECT target.id FROM target)
 )
 DELETE FROM issue WHERE issue.id IN (SELECT target.id FROM target)
 `
@@ -486,6 +575,9 @@ type DeleteIssueParams struct {
 // cross-tenant leak the #1661 guard above exists to prevent.
 // task_context_receipt has no FK; the issue's tasks go by the legacy cascade,
 // so their receipts are swept here by the issue_id copied onto each row.
+// A Jira-linked issue is tombstoned, not unlinked: clearing issue_id and
+// stamping ignored_at keeps the key occupied so the next Jira poll does not
+// re-create the issue the user just deleted.
 func (q *Queries) DeleteIssue(ctx context.Context, arg DeleteIssueParams) error {
 	_, err := q.db.Exec(ctx, deleteIssue, arg.ID, arg.WorkspaceID)
 	return err
@@ -2093,6 +2185,37 @@ func (q *Queries) ResolveIssueRequester(ctx context.Context, arg ResolveIssueReq
 	var originator_user_id pgtype.UUID
 	err := row.Scan(&originator_user_id)
 	return originator_user_id, err
+}
+
+const setIssueAssigneeWithoutRun = `-- name: SetIssueAssigneeWithoutRun :exec
+UPDATE issue
+SET assignee_type = $1,
+    assignee_id = $2,
+    revision = revision + 1,
+    updated_at = now()
+WHERE id = $3::uuid
+  AND workspace_id = $4::uuid
+`
+
+type SetIssueAssigneeWithoutRunParams struct {
+	AssigneeType pgtype.Text `json:"assignee_type"`
+	AssigneeID   pgtype.UUID `json:"assignee_id"`
+	ID           pgtype.UUID `json:"id"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+}
+
+// Used by the Jira sync when a connection names an assignee. Setting it here,
+// after the issue exists, avoids the create-time assign path, which would
+// enqueue an agent run — the notify webhook is the single trigger for a
+// Jira-created issue and a second run per edit must not happen.
+func (q *Queries) SetIssueAssigneeWithoutRun(ctx context.Context, arg SetIssueAssigneeWithoutRunParams) error {
+	_, err := q.db.Exec(ctx, setIssueAssigneeWithoutRun,
+		arg.AssigneeType,
+		arg.AssigneeID,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	return err
 }
 
 const setIssueMetadataKey = `-- name: SetIssueMetadataKey :one

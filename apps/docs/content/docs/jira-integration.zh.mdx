@@ -1,0 +1,95 @@
+---
+title: Jira
+description: 为每个工作区连接一个 Jira Cloud 站点，让符合 JQL 的工单成为 Multica 议题，持续更新这些议题，并在工单完成时关闭它们。
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Multica 读取 Jira Cloud 站点，把匹配的工单变成[议题](/issues)。这是单向且长期的关联：一张 Jira 工单会创建**一个** Multica 议题，之后每次变更都更新这同一个议题，而不是新建一个。
+
+不会向 Jira 写回任何内容。
+
+<Callout type="info">
+该连接使用个人 API 令牌轮询 Jira REST API，因为 Jira 自带的 webhook 和 Automation 需要 Jira 系统管理员权限。令牌只拥有其所属账号的权限。
+</Callout>
+
+## 前提条件（服务器）
+
+服务器必须设置 `MULTICA_JIRA_SECRET_KEY`，一个 base64 编码的 32 字节密钥，用于加密保存的令牌。没有它，该标签页不会出现。
+
+```sh
+openssl rand -base64 32
+```
+
+```sh
+MULTICA_JIRA_SECRET_KEY=<base64 32 字节密钥>
+```
+
+## 连接工作区
+
+<Steps>
+<Step>
+在 [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens) 的**安全 → API 令牌**中创建 API 令牌。
+</Step>
+<Step>
+在 Multica 中打开**设置 → Jira**。
+</Step>
+<Step>
+输入站点地址（例如 `https://example.atlassian.net`）、令牌所属的 Atlassian 邮箱以及令牌。Jira 会用两者一起认证。
+</Step>
+<Step>
+调整 JQL。默认是 `assignee = currentUser() ORDER BY updated ASC`，跟踪分配给令牌所有者的工单。轮询总是会自动加上最近变更的时间窗口，所以无需日期过滤。
+</Step>
+<Step>
+点击**测试**。它会运行一次 JQL 并报告匹配多少工单，让错误的令牌或损坏的查询在任何同步之前就暴露出来。
+</Step>
+<Step>
+点击**保存**，然后点击**启用同步**。新连接以暂停状态保存，因此在看到 JQL 确实匹配到内容之前，保存不会创建议题。
+</Step>
+</Steps>
+
+## 同步的内容
+
+对每张匹配的 Jira 工单，Multica 保留一个议题并应用：
+
+| Jira | Multica |
+| --- | --- |
+| 摘要 | 议题标题 |
+| 描述 | 议题描述，包含 Jira 键和链接 |
+| 截止日期 | 议题截止日期 |
+| 状态，通过状态映射 | 议题状态 |
+
+**标题、描述和截止日期始终跟随 Jira。** 在 Multica 中修改它们会在 Jira 下次变更时被覆盖。
+
+**优先级从不来自 Jira。** 它交由下方配置的代理决定，因此 Jira 工单的优先级不会覆盖 Multica 的判断。
+
+评论、附件、工时记录和子任务不会同步。
+
+## 状态映射
+
+Jira 的状态名称由各站点的 workflow 决定，因此 Multica 通过**设置 → Jira → 状态映射**中可编辑的表格按名称匹配。
+
+**加载默认值**会依据站点自身的状态构建初始映射：Jira 归入完成类别的每个状态映射到 **Done**，名为 `Resolved` 的状态映射到 **In Review**。完成规则使用 Jira 的 `statusCategory`，所以重命名 workflow 不会悄悄导致工单不再关闭。
+
+没有对应行的 Jira 状态不会影响议题。这样 In Progress 之类的中间步骤就不会移动议题。
+
+映射的状态必须存在于目标项目的 workflow 中。如果某个状态之后脱离了该 workflow，同步会让议题保持原位并在连接上记录错误，而不是强行写入无效状态。
+
+## 变更时重新运行代理
+
+要让代理在工单内容变化时重新阅读，请把**自动巡航 webhook** 地址粘贴到通知区域。当摘要或描述确实发生变化时，Multica 会把议题 id 和 Jira 详情发送到该 webhook，自动巡航在已存在的议题上运行。
+
+<Callout type="warn">
+请使用**仅运行**的自动巡航。创建议题型的自动巡航会在每次投递时新建议题，正是本集成要避免的“每次变更都重复”。通知区域的**检查**会解析地址并说明自动巡航的模式，因此错误的选择在保存前就能看到。
+</Callout>
+
+仅截止日期变化或仅状态变化不会触发 webhook：只有标题或描述变化才会，因为那才是代理需要重读的内容。
+
+## 删除议题
+
+删除来自 Jira 的 Multica 议题不会让它复活。关联会作为墓碑保留，因此下次轮询不会再次创建该工单。断开 Jira 连接会连同连接一起移除墓碑。
+
+## 断开连接
+
+**断开连接**会删除保存的令牌并停止同步。已创建的议题会保留在原处。

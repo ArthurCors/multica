@@ -657,7 +657,17 @@ deleted_description_collab_state AS (
  DELETE FROM issue_description_collab_state WHERE workspace_id=$1
 ),
 deleted_description_revisions AS (
- DELETE FROM issue_description_revision WHERE workspace_id=$1
+	DELETE FROM issue_description_revision WHERE workspace_id=$1
+),
+deleted_jira_issue_links AS (
+	DELETE FROM jira_issue_link WHERE workspace_id=$1
+),
+deleted_jira_status_mappings AS (
+	DELETE FROM jira_status_mapping
+	WHERE connection_id IN (SELECT id FROM jira_connection WHERE workspace_id=$1)
+),
+deleted_jira_connections AS (
+	DELETE FROM jira_connection WHERE workspace_id=$1
 ),
 deleted_issues AS (
     DELETE FROM issue WHERE issue.workspace_id = $1

@@ -1,0 +1,95 @@
+---
+title: Jira
+description: Connect a Jira Cloud site per workspace so tickets matching your JQL become Multica issues, keep those issues up to date, and close them when the ticket finishes.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Multica reads a Jira Cloud site and turns matching tickets into [issues](/issues). The link is one-way and long-lived: a Jira ticket creates **one** Multica issue, and every later change updates that same issue instead of filing a new one.
+
+Nothing is written back to Jira.
+
+<Callout type="info">
+The connection polls the Jira REST API with a personal API token, because Jira's own webhook and Automation features need Jira System Administrator. The token carries exactly the permissions of the account that owns it.
+</Callout>
+
+## Prerequisites (server)
+
+The server must set `MULTICA_JIRA_SECRET_KEY`, a base64-encoded 32-byte key that encrypts the stored token. Without it the tab does not appear.
+
+```sh
+openssl rand -base64 32
+```
+
+```sh
+MULTICA_JIRA_SECRET_KEY=<base64 32-byte key>
+```
+
+## Connect a workspace
+
+<Steps>
+<Step>
+Create an API token at [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens), under **Security → API tokens**.
+</Step>
+<Step>
+In Multica, open **Settings → Jira**.
+</Step>
+<Step>
+Enter the site URL (for example `https://example.atlassian.net`), the Atlassian email the token belongs to, and the token itself. Jira pairs the email and token for authentication.
+</Step>
+<Step>
+Adjust the JQL. The default is `assignee = currentUser() ORDER BY updated ASC`, which follows the tickets assigned to the token's owner. The poll always adds its own recent-changes window, so you do not need a date filter.
+</Step>
+<Step>
+Click **Test**. It runs the JQL once and reports how many tickets match, so a wrong token or a broken query is visible before anything syncs.
+</Step>
+<Step>
+Click **Save**, then **Enable sync**. A new connection is saved paused, so saving it cannot file issues before you have seen the JQL match anything.
+</Step>
+</Steps>
+
+## What syncs
+
+For each matching Jira ticket, Multica keeps one issue and applies:
+
+| Jira | Multica |
+| --- | --- |
+| Summary | Issue title |
+| Description | Issue description, with the Jira key and link |
+| Due date | Issue due date |
+| Status, through the status map | Issue status |
+
+**Title, description, and due date always follow Jira.** Editing them in Multica is overwritten on the next change in Jira.
+
+**Priority never comes from Jira.** It is left to the agent you configure below, so a ticket's Jira priority does not overwrite a Multica decision.
+
+Comments, attachments, worklogs, and subtasks are not synced.
+
+## Status map
+
+Jira status names are whatever a site's workflow calls them, so Multica matches them by name against an editable map in **Settings → Jira → Status map**.
+
+**Load defaults** builds a starting map from the site's own statuses: every status Jira files under its Done category maps to **Done**, and a status named `Resolved` maps to **In Review**. The Done rule uses Jira's `statusCategory`, so renaming a workflow does not silently stop tickets from closing.
+
+A Jira status with no row in the map leaves the Multica issue untouched. That is how to keep intermediate steps like In Progress from moving the issue.
+
+A mapped status must exist in the target project's workflow. If a status later leaves that workflow, the sync keeps the issue where it is and records an error on the connection rather than forcing an invalid status.
+
+## Re-run an agent on change
+
+To have an agent re-read a ticket when its content changes, paste an **autopilot webhook** URL into the notify section. When the summary or description actually changes, Multica posts the issue id and the Jira details to that webhook, and the autopilot runs on the existing issue.
+
+<Callout type="warn">
+Use a **run-only** autopilot. A create-issue autopilot files a new issue on every delivery, which is the duplicate-per-change behaviour this integration exists to avoid. **Check** in the notify section resolves the URL and says which mode the autopilot uses, so a wrong choice is visible before you save.
+</Callout>
+
+Due-date-only changes and status-only changes do not trigger the webhook: only a title or description change does, because that is what an agent must re-read.
+
+## Deleting an issue
+
+Deleting a Multica issue that came from Jira does not resurrect it. The link stays behind as a tombstone, so the next poll does not file the ticket again. Disconnecting the Jira connection removes the tombstone along with the connection.
+
+## Disconnecting
+
+**Disconnect** deletes the stored token and stops syncing. Issues already filed stay where they are.

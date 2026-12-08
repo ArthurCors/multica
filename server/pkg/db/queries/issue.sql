@@ -307,6 +307,48 @@ WHERE i.id = changed.id
   AND (sqlc.narg('expected_revision')::bigint IS NULL OR i.revision = sqlc.narg('expected_revision')::bigint)
 RETURNING i.*;
 
+-- name: ApplyJiraIssueFields :one
+-- Background write from the Jira sync: overwrite the fields Jira owns (title,
+-- description, due date) on an issue the sync already linked. Deliberately
+-- narrow — priority, assignee, labels and comments stay whatever Multica has,
+-- because priority is the agent's to re-evaluate and the rest is human work.
+--
+-- description_revision is bumped when the description really changes so the
+-- live-collab state for the old text is discarded instead of served stale to a
+-- client that reconnects after the sync wrote.
+--
+-- Workspace_id in the WHERE clause is a SQL-layer tenant guard; see DeleteIssue.
+UPDATE issue AS i SET
+    title = sqlc.arg('title')::text,
+    description = sqlc.arg('description')::text,
+    due_date = sqlc.narg('due_date')::date,
+    description_revision = i.description_revision
+        + (i.description IS DISTINCT FROM sqlc.arg('description')::text)::integer,
+    revision = i.revision + CASE
+        WHEN i.title IS DISTINCT FROM sqlc.arg('title')::text
+          OR i.description IS DISTINCT FROM sqlc.arg('description')::text
+          OR i.due_date IS DISTINCT FROM sqlc.narg('due_date')::date
+        THEN 1 ELSE 0
+    END,
+    last_activity_at = GREATEST(COALESCE(i.last_activity_at, i.updated_at), now()),
+    updated_at = now()
+WHERE i.id = sqlc.arg('id')::uuid
+  AND i.workspace_id = sqlc.arg('workspace_id')::uuid
+RETURNING i.*;
+
+-- name: SetIssueAssigneeWithoutRun :exec
+-- Used by the Jira sync when a connection names an assignee. Setting it here,
+-- after the issue exists, avoids the create-time assign path, which would
+-- enqueue an agent run — the notify webhook is the single trigger for a
+-- Jira-created issue and a second run per edit must not happen.
+UPDATE issue
+SET assignee_type = sqlc.narg('assignee_type'),
+    assignee_id = sqlc.narg('assignee_id'),
+    revision = revision + 1,
+    updated_at = now()
+WHERE id = sqlc.arg('id')::uuid
+  AND workspace_id = sqlc.arg('workspace_id')::uuid;
+
 -- name: UpdateIssueStatus :one
 -- Workspace_id in the WHERE clause is a SQL-layer tenant guard; see DeleteIssue.
 -- Repositioning lives here rather than in the callers (GitHub sync, agent task
@@ -522,6 +564,14 @@ cleared_description_collab_state AS (
 ),
 cleared_description_revisions AS (
     DELETE FROM issue_description_revision WHERE issue_id IN (SELECT target.id FROM target)
+),
+-- A Jira-linked issue is tombstoned, not unlinked: clearing issue_id and
+-- stamping ignored_at keeps the key occupied so the next Jira poll does not
+-- re-create the issue the user just deleted.
+cleared_jira_links AS (
+    UPDATE jira_issue_link
+    SET issue_id = NULL, ignored_at = now(), updated_at = now()
+    WHERE issue_id IN (SELECT target.id FROM target)
 )
 DELETE FROM issue WHERE issue.id IN (SELECT target.id FROM target);
 

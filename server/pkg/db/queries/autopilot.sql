@@ -631,11 +631,18 @@ ORDER BY t.id;
 -- When no version/publisher resolves on the non-manual path, the caller passes NULL
 -- accountable + originator_source='unattributed' so the row is still not a
 -- NULL-source bypass (MUL-4302 §2).
+-- When the caller passes an issue_id (a webhook that names the issue it is
+-- about), the task is attached to that existing issue instead of a fresh one.
+-- The owner fence then also takes the issue row in its documented order
+-- (workspace, agent, issue, runtime), and a deleted issue makes the fence
+-- refuse, so the task is not enqueued against a gone issue.
+--
+-- A NULL issue_id keeps the original behaviour: a task with no issue.
 WITH enqueue_agent AS MATERIALIZED (
     SELECT a.id, COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid) AS runtime_id
     FROM agent a
     WHERE a.id = sqlc.arg(agent_id)
-      AND lock_task_owner_rows(a.id, NULL, COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid))
+      AND lock_task_owner_rows(a.id, sqlc.narg(issue_id)::uuid, COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid))
     FOR KEY SHARE OF a
 )
 INSERT INTO agent_task_queue (
@@ -645,7 +652,7 @@ INSERT INTO agent_task_queue (
     id
 )
 SELECT
-    sqlc.arg(agent_id), enqueue_agent.runtime_id, NULL, 'queued', sqlc.arg(priority), sqlc.narg(autopilot_run_id), sqlc.narg(trigger_summary),
+    sqlc.arg(agent_id), enqueue_agent.runtime_id, sqlc.narg(issue_id)::uuid, 'queued', sqlc.arg(priority), sqlc.narg(autopilot_run_id), sqlc.narg(trigger_summary),
     sqlc.narg(originator_user_id),
     sqlc.narg(accountable_user_id),
     sqlc.narg(rule_version_id),

@@ -278,6 +278,7 @@ export const Tag = /* @__PURE__ */ createIcon("Tag", glyph.Tag);
 export const Tags = /* @__PURE__ */ createIcon("Tags", glyph.Tags);
 export const Target = /* @__PURE__ */ createIcon("Target", glyph.Target);
 export const Terminal = /* @__PURE__ */ createIcon("Terminal", glyph.Terminal);
+export const Ticket = /* @__PURE__ */ createIcon("Ticket", glyph.Ticket);
 export const Trash2 = /* @__PURE__ */ createIcon("Trash2", glyph.Trash2);
 export const TriangleAlert = /* @__PURE__ */ createIcon("TriangleAlert", glyph.AlertTriangle);
 export const TriangleAlertIcon = /* @__PURE__ */ createIcon("TriangleAlertIcon", glyph.AlertTriangle);
